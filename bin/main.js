@@ -4,6 +4,7 @@ import { credentials, provision } from '../console/provision.js';
 import { submit } from '../console/client.js';
 import { frame, parsePosition } from '../console/frame.js';
 import { syncPlayer } from '../console/player.js';
+import { bilingualFrame, syncBilingualPlayer } from '../console/bilingualPlayer.js';
 import { listen } from '../gateway/http.js';
 import { createService, service } from '../gateway/service.js';
 import { directory } from '../protocol/directory.js';
@@ -70,6 +71,14 @@ const commands = {
     const position = value.at === undefined ? null : parsePosition(value.at, room);
     const output = await syncPlayer(value.state, value.url, signer, room, value.operation);
     return position === null ? output : frame(output, room, position);
+  } },
+  'bilingual-sync': { args: [...common, 'state'], optional: ['at'], async run(value) {
+    const { trust, signer } = operatorInputs(value);
+    const room = trust.rooms.get(value.room);
+    insist(room, 'room', 'Programme room does not exist');
+    const position = value.at === undefined ? null : parsePosition(value.at, room);
+    const output = await syncBilingualPlayer(value.state, value.url, signer, room, value.operation);
+    return position === null ? output : bilingualFrame(output, room, position);
   } },
 };
 

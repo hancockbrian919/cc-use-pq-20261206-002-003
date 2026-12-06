@@ -11,7 +11,10 @@ export function createService(path, raw, clock = Date.now) {
   const trust = directory(raw);
   return initialize(path, q => {
     q.run('INSERT INTO identity VALUES(1,?,?,?)', stable(trust.document), trust.digest, when(clock(), 'startup time'));
-    for (const name of trust.rooms.keys()) q.run('INSERT INTO rooms(name) VALUES (?)', name);
+    for (const name of trust.rooms.keys()) {
+      q.run('INSERT INTO rooms(name) VALUES (?)', name);
+      q.run('INSERT INTO bilingual_sequence(room,sequence) VALUES (?,0)', name);
+    }
     return { service: trust.document.service, directory: trust.digest };
   });
 }

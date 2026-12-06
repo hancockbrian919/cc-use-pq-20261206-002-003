@@ -23,6 +23,17 @@ function verifiedActor(trust, room, entry, blocked, roles) {
 const eventRoles = Object.freeze({ draft: 'writer', publish: 'reviewer', reject: 'reviewer',
   withdraw: 'operator', 'access-blocked': 'operator' });
 
+// Events owned by the bilingual, source-dependency ledger. They are reconciled
+// separately in bilingual/reconcile.js and must not trip the monolingual pass.
+const BILINGUAL_EVENTS = new Set(['source-draft', 'translation-draft', 'source-publish',
+  'source-reject', 'translation-publish', 'translation-reject', 'translation-invalidated']);
+
+const OPERATION_ROLES = Object.freeze({
+  draft: 'writer', decide: 'reviewer', withdraw: 'operator', block: 'operator',
+  'source-draft': 'writer', 'translation-draft': 'writer',
+  'source-decide': 'reviewer', 'translation-decide': 'reviewer',
+});
+
 function reviewedAt(q, room, cue, revision) {
   const entry = q.get('SELECT decided FROM reviews WHERE room=? AND cue=? AND revision=?', room, cue, revision);
   return entry?.decided ?? null;
@@ -75,6 +86,7 @@ export function reconcile(q, trust, room, anchor) {
   const blocked = new Set();
   const totals = { editions: 0, reviews: 0, operations: 0, sequence: 0 };
   const verified = verifyAudit(q, room, anchor, entry => {
+    if (BILINGUAL_EVENTS.has(entry.event)) return;
     const current = cues.get(entry.reference);
     verifiedActor(trust, room, entry, blocked, eventRoles);
     switch (entry.event) {
@@ -108,8 +120,8 @@ export function reconcile(q, trust, room, anchor) {
         break;
       case 'operation':
         agreement(historicalGrant(trust, room, entry.actor,
-          { draft: 'writer', decide: 'reviewer', withdraw: 'operator', block: 'operator' }[entry.details.action],
-          entry.occurred, blocked), 'Operation record does not have its original role');
+          OPERATION_ROLES[entry.details.action], entry.occurred, blocked),
+        'Operation record does not have its original role');
         verifyOperation(q, room, entry);
         totals.operations++;
         break;

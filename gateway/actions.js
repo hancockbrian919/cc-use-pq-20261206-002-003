@@ -7,6 +7,11 @@ import { playback } from '../programme/playback.js';
 import { decide, reviewView, withdraw } from '../programme/publication.js';
 import { deliveryStatus } from '../programme/monitor.js';
 import { readiness, rundown } from '../programme/rundown.js';
+import { createSourceEdition } from '../bilingual/source.js';
+import { createTranslationEdition } from '../bilingual/translation.js';
+import { decideSource, decideTranslation, reviewSource, reviewTranslation } from '../bilingual/approval.js';
+import { bilingualPlayback, translationGaps } from '../bilingual/playback.js';
+import { reconcileBilingual } from '../bilingual/reconcile.js';
 import { insist, shape } from '../protocol/value.js';
 
 function draft(q, trust, request, now) {
@@ -32,7 +37,44 @@ function audit(q, trust, request) {
 function verifyRoom(q, trust, request) {
   const { room, document } = request;
   const raw = shape(document.payload, ['head'], 'audit verification');
-  return reconcile(q, trust, room.id, raw.head);
+  const ledger = reconcile(q, trust, room.id, raw.head);
+  const bilingual = reconcileBilingual(q, trust, room.id, raw.head);
+  return { ...ledger, bilingual };
+}
+
+// ---- Bilingual, source-dependency aware editing ----
+
+function sourceDraft(q, trust, request, now) {
+  const { room, document, identity } = request;
+  const result = createSourceEdition(q, room, document.principal, identity.record.name, document.payload, now);
+  append(q, room.id, now, document.principal, 'source-draft', result.cue,
+    { revision: result.revision, digest: result.digest });
+  return result;
+}
+
+function translationDraft(q, trust, request, now) {
+  const { room, document, identity } = request;
+  const result = createTranslationEdition(q, room, document.principal, identity.record.name, document.payload, now);
+  append(q, room.id, now, document.principal, 'translation-draft', result.unit,
+    { revision: result.revision, digest: result.digest, covers: result.covers });
+  return result;
+}
+
+function sourceReview(q, trust, request) {
+  const { room, document } = request;
+  shape(document.payload, ['cue', 'revision'], 'source inspection');
+  return reviewSource(q, room, document.payload.cue, document.payload.revision);
+}
+
+function translationReview(q, trust, request) {
+  const { room, document } = request;
+  shape(document.payload, ['unit', 'revision'], 'translation inspection');
+  return reviewTranslation(q, room, document.payload.unit, document.payload.revision);
+}
+
+function bilingualGaps(q, trust, request) {
+  const { room } = request;
+  return { room: room.id, missingTranslation: translationGaps(q, room.id) };
 }
 
 const routes = {
@@ -47,6 +89,17 @@ const routes = {
   block: { role: 'operator', write: true, run: (q, trust, { room, document }, now) =>
     blockPrincipal(q, trust, room.id, document.principal, document.payload, now) },
   playback: { role: 'player', run: (q, trust, { room, document }) => playback(q, room, trust.digest, document.payload) },
+  'source-draft': { role: 'writer', write: true, run: sourceDraft },
+  'translation-draft': { role: 'writer', write: true, run: translationDraft },
+  'source-inspect': { role: 'reviewer', run: sourceReview },
+  'translation-inspect': { role: 'reviewer', run: translationReview },
+  'source-decide': { role: 'reviewer', write: true, run: (q, trust, { room, document, identity }, now) =>
+    decideSource(q, room, document.principal, identity.record.name, document.payload, now) },
+  'translation-decide': { role: 'reviewer', write: true, run: (q, trust, { room, document, identity }, now) =>
+    decideTranslation(q, room, document.principal, identity.record.name, document.payload, now) },
+  'bilingual-gaps': { role: 'reviewer', run: bilingualGaps },
+  'bilingual-playback': { role: 'player',
+    run: (q, trust, { room, document }) => bilingualPlayback(q, room, trust.digest, document.payload) },
   receipt: { run: (q, trust, proof, now) => lookupReceipt(q, proof, now, name => action(name).role) },
   audit: { role: 'operator', run: audit },
   delivery: { role: 'operator', run: (q, trust, { room, document }) => deliveryStatus(q, room, document.payload) },

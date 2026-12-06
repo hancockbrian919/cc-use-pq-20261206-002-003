@@ -66,6 +66,95 @@ CREATE TABLE blocked (
   reason TEXT NOT NULL,
   PRIMARY KEY(room,principal)
 ) STRICT;
+-- Bilingual, source-dependency aware editing. Source lines keep their own
+-- revision history; translation units pin the exact source revisions they cover.
+CREATE TABLE source_cues (
+  room TEXT NOT NULL REFERENCES rooms(name),
+  cue TEXT NOT NULL,
+  latest INTEGER NOT NULL CHECK(latest > 0),
+  published INTEGER,
+  CHECK (published IS NULL OR (published > 0 AND published <= latest)),
+  PRIMARY KEY(room,cue)
+) STRICT;
+CREATE TABLE source_editions (
+  room TEXT NOT NULL,
+  cue TEXT NOT NULL,
+  revision INTEGER NOT NULL CHECK(revision > 0),
+  start_ms INTEGER NOT NULL,
+  end_ms INTEGER NOT NULL CHECK(end_ms > start_ms),
+  words TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  author TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  PRIMARY KEY(room,cue,revision),
+  FOREIGN KEY(room,cue) REFERENCES source_cues(room,cue)
+) STRICT;
+CREATE TABLE source_reviews (
+  room TEXT NOT NULL,
+  cue TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  reviewer TEXT NOT NULL,
+  decided INTEGER NOT NULL,
+  disposition TEXT NOT NULL CHECK(disposition IN ('publish','reject')),
+  PRIMARY KEY(room,cue,revision),
+  FOREIGN KEY(room,cue,revision) REFERENCES source_editions(room,cue,revision)
+) STRICT;
+CREATE TABLE translation_units (
+  room TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  latest INTEGER NOT NULL CHECK(latest > 0),
+  published INTEGER,
+  active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+  CHECK (published IS NULL OR (published > 0 AND published <= latest)),
+  PRIMARY KEY(room,unit)
+) STRICT;
+CREATE TABLE translation_editions (
+  room TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  revision INTEGER NOT NULL CHECK(revision > 0),
+  words TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  author TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  PRIMARY KEY(room,unit,revision),
+  FOREIGN KEY(room,unit) REFERENCES translation_units(room,unit)
+) STRICT;
+CREATE TABLE translation_pins (
+  room TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  cue TEXT NOT NULL,
+  source_revision INTEGER NOT NULL,
+  source_digest TEXT NOT NULL,
+  ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+  PRIMARY KEY(room,unit,revision,cue),
+  FOREIGN KEY(room,unit,revision) REFERENCES translation_editions(room,unit,revision)
+) STRICT;
+CREATE TABLE translation_reviews (
+  room TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  reviewer TEXT NOT NULL,
+  decided INTEGER NOT NULL,
+  disposition TEXT NOT NULL CHECK(disposition IN ('publish','reject')),
+  PRIMARY KEY(room,unit,revision),
+  FOREIGN KEY(room,unit,revision) REFERENCES translation_editions(room,unit,revision)
+) STRICT;
+CREATE TABLE bilingual_sequence (
+  room TEXT PRIMARY KEY REFERENCES rooms(name),
+  sequence INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TABLE bilingual_output (
+  room TEXT NOT NULL REFERENCES rooms(name),
+  sequence INTEGER NOT NULL CHECK(sequence > 0),
+  cue TEXT NOT NULL,
+  occurred INTEGER NOT NULL,
+  PRIMARY KEY(room,sequence,cue)
+) STRICT;
 CREATE TABLE operations (
   principal TEXT NOT NULL,
   operation TEXT NOT NULL,
@@ -91,6 +180,11 @@ CREATE TABLE audit (
 CREATE INDEX published_cues ON cues(room,published) WHERE published IS NOT NULL;
 CREATE INDEX programme_editions ON editions(room,start_ms,end_ms);
 CREATE INDEX operation_evidence ON audit(room,actor,event,reference);
+CREATE INDEX published_sources ON source_cues(room,published) WHERE published IS NOT NULL;
+CREATE INDEX source_editions_time ON source_editions(room,start_ms,end_ms);
+CREATE INDEX active_translations ON translation_units(room,active) WHERE active=1;
+CREATE INDEX translation_pin_lookup ON translation_pins(room,cue,source_revision);
+CREATE INDEX bilingual_output_room ON bilingual_output(room,sequence);
 `;
 
 function connect(path) {

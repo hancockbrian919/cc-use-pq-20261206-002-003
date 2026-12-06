@@ -2,6 +2,12 @@ import { permit } from '../protocol/directory.js';
 import { insist, json, shape, slug, stable } from '../protocol/value.js';
 import { activePrincipal } from '../programme/access.js';
 
+const ACTION_ROLES = Object.freeze({
+  draft: 'writer', decide: 'reviewer', withdraw: 'operator', block: 'operator',
+  'source-draft': 'writer', 'translation-draft': 'writer',
+  'source-decide': 'reviewer', 'translation-decide': 'reviewer',
+});
+
 export function operationAt(q, principal, operation) {
   return q.get('SELECT * FROM operations WHERE principal=? AND operation=?', principal, operation);
 }
@@ -38,6 +44,7 @@ export function lookupReceipt(q, request, now, operationRole) {
   activePrincipal(q, room.id, document.principal);
   const record = operationAt(q, document.principal, original);
   insist(record?.room === room.id, 'receipt-missing', 'Operation receipt does not exist in this room', 404);
-  permit(identity, room.id, operationRole(record.action), document.issuedAt, now);
+  permit(identity, room.id, ACTION_ROLES[record.action] ?? operationRole(record.action),
+    document.issuedAt, now);
   return verifiedReceipt(q, record);
 }
